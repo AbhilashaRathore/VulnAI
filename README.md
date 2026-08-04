@@ -1,15 +1,5 @@
 # VulnAI — AI Vulnerability Analyzer
 
-## Run (Windows PowerShell)
-
-```powershell
-cd path\to\vulnai-fixed-v5\backend
-pip install -r ../requirements.txt
-python app.py
-```
-
-Open **http://127.0.0.1:5000** → Register / Login.
-
 ## How to scan
 
 1. **Paste code** in the box and press Send
@@ -17,9 +7,8 @@ Open **http://127.0.0.1:5000** → Register / Login.
 3. **GitHub repository** — any of these work:
    - Paste `https://github.com/owner/repo` in the **main input** and Send
    - Or **+** → GitHub field → paste URL → Enter → Send
-   - Short form also works: `owner/repo`
 
-You get the same output as file upload: severity, line, file path, recommendation, AI reasoning, secure rewrite, summary, Download JSON / PDF.
+You get the output as file upload: severity, line, file path, recommendation, AI reasoning, secure rewrite, summary, Download JSON / PDF.
 
 ## Important for GitHub
 
