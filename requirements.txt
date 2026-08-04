@@ -24,4 +24,7 @@ GitPython>=3.1.0
 
 # Testing (optional)
 pytest>=7.0.0
+
+gunicorn>=21.0.0
+
 pytest-cov>=4.0.0
