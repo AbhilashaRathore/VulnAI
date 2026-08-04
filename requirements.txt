@@ -1,0 +1,27 @@
+# VulnAI - Python Dependencies
+# Install: pip install -r requirements.txt
+
+# Flask - Web framework
+Flask>=2.3.0
+
+# Flask-CORS - Cross-Origin Resource Sharing
+flask-cors>=4.0.0
+
+# PyYAML - YAML support
+PyYAML>=6.0
+
+# python-dotenv - Load .env environment variables
+python-dotenv>=1.0.0
+
+# OpenAI-compatible client (used with OpenRouter)
+openai>=1.0.0
+
+# GitPython - clone GitHub repositories for scanning
+GitPython>=3.1.0
+
+# Optional: real PDF reports (falls back to .txt if missing)
+# reportlab>=4.0.0
+
+# Testing (optional)
+pytest>=7.0.0
+pytest-cov>=4.0.0

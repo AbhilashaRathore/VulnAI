@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vulnerability Analysis Dashboard</title>
+
+    <!-- CSS -->
+  
+
+    <!-- Google Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+</head>
+
+<body>
+
+    
+
+<div class="app">
+
+    {% include 'components/sidebar.html' %}
+
+    <div class="main-content">
+
+        {% include 'components/main.html' %}
+
+        {% include 'components/input_box.html' %}
+
+    </div>
+
+</div>
+
+{% include 'css/style.html' %}
+{% include 'js/script.html' %}
+
+
+        
+
+    <!-- JavaScript -->
+
+   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  
+</body>
+</html>

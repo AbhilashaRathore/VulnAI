@@ -1,0 +1,45 @@
+<div class="sidebar">
+
+    <div class="sidebar-top">
+
+        <div class="logo">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>VulnAI</span>
+        </div>
+
+        <button id="newChatBtn" class="new-chat-btn">
+            <i class="fa-solid fa-plus"></i>
+            <span>New Analysis</span>
+        </button>
+
+        <div class="search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input
+                id="searchChat"
+                type="text"
+                placeholder="Search chats...">
+        </div>
+
+    </div>
+
+    <div class="chat-history">
+        <div class="history-title">Recent Analysis</div>
+        <div id="chatList"></div>
+    </div>
+
+    <div class="sidebar-bottom">
+        <div class="profile">
+            <div class="avatar" id="userAvatar">
+                {{ (user.name[0] if user and user.name else 'U') | upper }}
+            </div>
+            <div class="profile-info">
+                <div class="name" id="userName">{{ user.name if user else 'Guest' }}</div>
+                <div class="role" id="userEmail">{{ user.email if user else '' }}</div>
+            </div>
+            <button id="logoutBtn" class="logout-btn" title="Sign out">
+                <i class="fa-solid fa-right-from-bracket"></i>
+            </button>
+        </div>
+    </div>
+
+</div>

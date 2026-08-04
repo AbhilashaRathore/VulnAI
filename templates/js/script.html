@@ -1,0 +1,935 @@
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+// ==========================================
+// ELEMENTS
+// ==========================================
+
+const uploadBtn = document.getElementById("uploadBtn");
+const uploadMenu = document.getElementById("uploadMenu");
+const textarea = document.getElementById("userPrompt");
+const sendBtn = document.getElementById("sendBtn");
+const chatMessages = document.getElementById("chatMessages");
+const chatList = document.getElementById("chatList");
+const newChatBtn = document.getElementById("newChatBtn");
+const searchChat = document.getElementById("searchChat");
+const welcomeScreen = document.getElementById("welcomeScreen");
+const attachmentPreview = document.getElementById("attachmentPreview");
+
+const fileUpload = document.getElementById("fileUpload");
+const folderUpload = document.getElementById("folderUpload");
+const zipUpload = document.getElementById("zipUpload");
+const githubRepo = document.getElementById("githubRepo");
+
+// ==========================================
+// STATE
+// ==========================================
+
+let chats = [];
+let currentChatId = null;
+let uploadedFiles = [];
+let uploadedZips = [];
+let uploadedFolderFiles = [];
+let githubURL = "";
+let currentAttachments = [];
+
+// ==========================================
+// HELPERS
+// ==========================================
+
+function makeTitle(text) {
+    if (!text || !String(text).trim()) return "New Analysis";
+    const words = String(text).trim().split(/\s+/);
+    let title = words.slice(0, 6).join(" ");
+    if (title.length > 48) title = title.slice(0, 45).replace(/\s+\S*$/, "") + "...";
+    return title;
+}
+
+function scrollBottom() {
+    const area = document.querySelector(".main-area");
+    if (area) {
+        area.scrollTop = area.scrollHeight;
+    }
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// ==========================================
+// API
+// ==========================================
+
+async function apiListChats() {
+    try {
+        const res = await fetch("/api/chats");
+        const data = await res.json();
+        return data.chats || [];
+    } catch (e) {
+        console.error(e);
+        return [];
+    }
+}
+
+async function apiGetChat(id) {
+    try {
+        const res = await fetch("/api/chats/" + id);
+        const data = await res.json();
+        return data.chat || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function apiCreateChat(title) {
+    try {
+        const res = await fetch("/api/chats", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: title || "New Analysis", messages: [], attachments: [] })
+        });
+        const data = await res.json();
+        return data.chat;
+    } catch (e) {
+        console.error(e);
+        return null;
+    }
+}
+
+async function apiUpdateChat(id, payload) {
+    try {
+        await fetch("/api/chats/" + id, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+async function apiDeleteChat(id) {
+    try {
+        await fetch("/api/chats/" + id, { method: "DELETE" });
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+async function persistCurrentChat() {
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat) return;
+    await apiUpdateChat(chat.id, {
+        title: chat.title,
+        messages: chat.messages,
+        attachments: chat.attachments || []
+    });
+}
+
+// ==========================================
+// CREATE / LOAD CHAT
+// ==========================================
+
+async function createNewChat() {
+    const chat = await apiCreateChat("New Analysis");
+    if (!chat) {
+        // Offline fallback
+        const id = Date.now();
+        chats.unshift({ id, title: "New Analysis", messages: [], attachments: [] });
+        currentChatId = id;
+        renderChatList();
+        loadChatLocal(id);
+        return;
+    }
+    chats.unshift({
+        id: chat.id,
+        title: chat.title,
+        messages: chat.messages || [],
+        attachments: chat.attachments || []
+    });
+    currentChatId = chat.id;
+    renderChatList();
+    loadChatLocal(chat.id);
+}
+
+function loadChatLocal(id) {
+    currentChatId = id;
+    chatMessages.innerHTML = "";
+    const chat = chats.find(c => c.id === id);
+    if (!chat) return;
+
+    if (!chat.messages || chat.messages.length === 0) {
+        welcomeScreen.style.display = "block";
+    } else {
+        welcomeScreen.style.display = "none";
+        chat.messages.forEach(msg => {
+            if (msg.type === "user") {
+                addUserMessage(msg.text, false);
+            } else {
+                // Restore AI message HTML if stored, else plain text
+                renderStoredAIMessage(msg.text);
+            }
+        });
+    }
+    renderChatList();
+    loadAttachments();
+    scrollBottom();
+}
+
+function renderStoredAIMessage(htmlOrText) {
+    const div = document.createElement("div");
+    div.className = "message ai-message";
+    div.innerHTML = `
+        <div class="ai-avatar">
+            <i class="fa-solid fa-shield-halved"></i>
+        </div>
+        <div class="message-content">${htmlOrText}</div>
+    `;
+    chatMessages.appendChild(div);
+}
+
+// ==========================================
+// SIDEBAR LIST
+// ==========================================
+
+function renderChatList() {
+    chatList.innerHTML = "";
+    chats.forEach(chat => {
+        const item = document.createElement("div");
+        item.className = "chat-item" + (chat.id === currentChatId ? " active" : "");
+        item.innerHTML = `
+            <i class="fa-regular fa-message"></i>
+            <span title="${escapeHtml(chat.title)}">${escapeHtml(chat.title)}</span>
+            <div class="chat-actions">
+                <i class="fa-solid fa-pen rename-chat" title="Rename"></i>
+                <i class="fa-solid fa-trash delete-chat" title="Delete"></i>
+            </div>
+        `;
+        item.onclick = function (e) {
+            if (e.target.classList.contains("rename-chat") || e.target.classList.contains("delete-chat")) return;
+            loadChatLocal(chat.id);
+        };
+        chatList.appendChild(item);
+    });
+}
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+// ==========================================
+// SAVE MESSAGE
+// ==========================================
+
+function saveMessage(type, text) {
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat) return;
+    chat.messages.push({ type, text });
+    // Auto-title from first user message
+    if (type === "user" && chat.title === "New Analysis") {
+        chat.title = makeTitle(text);
+        renderChatList();
+    }
+    persistCurrentChat();
+}
+
+// ==========================================
+// NEW CHAT / SEARCH
+// ==========================================
+
+newChatBtn.addEventListener("click", function () {
+    createNewChat();
+});
+
+searchChat.addEventListener("keyup", function () {
+    const value = this.value.toLowerCase();
+    document.querySelectorAll(".chat-item").forEach(item => {
+        item.style.display = item.innerText.toLowerCase().includes(value) ? "flex" : "none";
+    });
+});
+
+// ==========================================
+// RENAME / DELETE
+// ==========================================
+
+document.addEventListener("click", function (e) {
+    if (e.target.classList.contains("rename-chat")) {
+        e.stopPropagation();
+        const item = e.target.closest(".chat-item");
+        const index = [...chatList.children].indexOf(item);
+        const chat = chats[index];
+        if (!chat) return;
+        const newName = prompt("Rename chat", chat.title);
+        if (newName && newName.trim()) {
+            chat.title = newName.trim();
+            renderChatList();
+            persistCurrentChat();
+        }
+    }
+
+    if (e.target.classList.contains("delete-chat")) {
+        e.stopPropagation();
+        const item = e.target.closest(".chat-item");
+        const index = [...chatList.children].indexOf(item);
+        const chat = chats[index];
+        if (!chat) return;
+        if (!confirm("Delete this conversation?")) return;
+        apiDeleteChat(chat.id);
+        chats = chats.filter(c => c.id !== chat.id);
+        if (chats.length === 0) {
+            createNewChat();
+            return;
+        }
+        if (currentChatId === chat.id) {
+            currentChatId = chats[0].id;
+            loadChatLocal(currentChatId);
+        }
+        renderChatList();
+    }
+});
+
+// ==========================================
+// UPLOAD MENU
+// ==========================================
+
+uploadBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    uploadMenu.style.display = uploadMenu.style.display === "block" ? "none" : "block";
+});
+
+document.addEventListener("click", function (e) {
+    if (!uploadMenu.contains(e.target) && !uploadBtn.contains(e.target)) {
+        uploadMenu.style.display = "none";
+    }
+});
+
+// ==========================================
+// TEXTAREA
+// ==========================================
+
+textarea.addEventListener("input", function () {
+    this.style.height = "auto";
+    this.style.height = Math.min(this.scrollHeight, 140) + "px";
+});
+
+textarea.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+});
+
+sendBtn.addEventListener("click", sendMessage);
+
+// ==========================================
+// SEND
+// ==========================================
+
+function clearInputAttachments() {
+    uploadedFiles = [];
+    uploadedFolderFiles = [];
+    uploadedZips = [];
+    githubURL = "";
+    currentAttachments = [];
+    if (attachmentPreview) {
+        attachmentPreview.innerHTML = "";
+        attachmentPreview.style.display = "none";
+    }
+    if (fileUpload) fileUpload.value = "";
+    if (folderUpload) folderUpload.value = "";
+    if (zipUpload) zipUpload.value = "";
+    if (githubRepo) githubRepo.value = "";
+    const chat = chats.find(c => c.id === currentChatId);
+    if (chat) {
+        chat.attachments = [];
+        persistCurrentChat();
+    }
+}
+
+
+// Detect a GitHub repo URL inside free text (main input)
+function extractGithubFromText(text) {
+    if (!text) return null;
+    const patterns = [
+        /https?:\/\/(?:www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?(?:\/[\w./?%&=-]*)?/i,
+        /git@github\.com:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?/i,
+        /^(?:github\.com\/)?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/?$/i
+    ];
+    for (const re of patterns) {
+        const m = String(text).trim().match(re);
+        if (m) {
+            return (m[1] && !m[0].includes("github.com") && !m[0].startsWith("git@"))
+                ? m[1]
+                : m[0];
+        }
+    }
+    // single-line owner/repo
+    const bare = String(text).trim().match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/?$/);
+    if (bare) return bare[1];
+    return null;
+}
+
+function sendMessage() {
+    // If user typed a GitHub URL but did not press Enter, commit it now
+    if (githubRepo && (githubRepo.value || "").trim()) {
+        try { commitGithubUrl(); } catch (e) { console.warn(e); }
+    }
+
+    let message = textarea.value.trim();
+
+    // If main box is a GitHub URL, treat it as repo scan (same as + menu GitHub field)
+    const detectedGh = extractGithubFromText(message);
+    if (detectedGh && !githubURL) {
+        githubURL = detectedGh;
+        try { addChip("fa-brands fa-github", githubURL); } catch (e) {}
+        // Do not send the URL string as "code" to scan
+        message = "";
+    }
+
+    if (
+        message === "" &&
+        uploadedFiles.length === 0 &&
+        uploadedFolderFiles.length === 0 &&
+        uploadedZips.length === 0 &&
+        githubURL === ""
+    ) {
+        return;
+    }
+
+    // Snapshot uploads before clearing the input UI
+    const snapFiles = uploadedFiles.slice();
+    const snapFolders = uploadedFolderFiles.slice();
+    const snapZips = uploadedZips.slice();
+    const snapGithub = githubURL;
+
+    const displayText = message || buildUploadLabel() || (snapGithub ? ("Analyze: " + snapGithub) : "Analyze");
+    addUserMessage(displayText);
+
+    // Clear text + attachment chips from the input bar immediately
+    textarea.value = "";
+    textarea.style.height = "auto";
+    uploadMenu.style.display = "none";
+    clearInputAttachments();
+
+    addAIMessage(message, true, {
+        files: snapFiles,
+        folders: snapFolders,
+        zips: snapZips,
+        github: snapGithub
+    });
+}
+
+function buildUploadLabel() {
+    const parts = [];
+    if (uploadedFiles.length) parts.push(uploadedFiles.map(f => f.name).join(", "));
+    if (uploadedZips.length) parts.push(uploadedZips.map(f => f.name).join(", "));
+    if (uploadedFolderFiles.length) {
+        const folderName = uploadedFolderFiles[0].webkitRelativePath
+            ? uploadedFolderFiles[0].webkitRelativePath.split("/")[0]
+            : "folder";
+        parts.push(folderName + " (" + uploadedFolderFiles.length + " files)");
+    }
+    if (githubURL) parts.push(githubURL);
+    return parts.length ? "Analyze: " + parts.join(" · ") : "Analyze uploaded files";
+}
+
+// ==========================================
+// USER MESSAGE
+// ==========================================
+
+function addUserMessage(text, save = true) {
+    welcomeScreen.style.display = "none";
+    if (save) saveMessage("user", text);
+
+    const div = document.createElement("div");
+    div.className = "message user-message";
+    div.innerHTML = `
+        <div class="message-content">${escapeHtml(text)}</div>
+        <div class="user-avatar"><i class="fa-solid fa-user"></i></div>
+    `;
+    chatMessages.appendChild(div);
+    scrollBottom();
+}
+
+// ==========================================
+// AI MESSAGE
+// ==========================================
+
+function buildAnalysisHtml(data) {
+    const findings = data.findings || [];
+    const score = (data.risk_score && data.risk_score.score) != null ? data.risk_score.score : 0;
+    const level = (data.risk_score && data.risk_score.risk_level) || "Unknown";
+    let html = `
+    <div class="analysis-card">
+        <h3><i class="fa-solid fa-circle-check"></i> Analysis Completed</h3>
+        <table>
+            <tr><td>Risk Score</td><td>${score}/100</td></tr>
+            <tr><td>Risk Level</td><td>${escapeHtml(level)}</td></tr>
+            <tr><td>Total Vulnerabilities</td><td>${findings.length}</td></tr>
+        </table>
+        <hr>
+        <h4>Executive Summary</h4>
+        <p>${escapeHtml(data.summary || "")}</p>`;
+    if (data.error) {
+        html += `<p class="error-text">${escapeHtml(data.error)}</p>`;
+    }
+    html += `<hr><h4>Detected Vulnerabilities</h4>`;
+    if (!findings.length) {
+        html += `<p>No vulnerabilities matched the scanner rules.</p>`;
+    } else {
+        findings.forEach(item => {
+            const sev = (item.severity || "Low").toLowerCase();
+            html += `
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h4>${escapeHtml(item.issue || "Issue")}</h4>
+                    <span class="severity ${sev}">${escapeHtml(item.severity || "Low")}</span>
+                </div>
+                ${item.file ? `<div class="finding-row"><strong>File:</strong> ${escapeHtml(item.file)}</div>` : ""}
+                <div class="finding-row"><strong>Line:</strong> ${item.line != null ? item.line : "-"}</div>
+                ${item.code ? `<div class="finding-row"><strong>Code:</strong><code class="finding-code">${escapeHtml(item.code)}</code></div>` : ""}
+                <div class="finding-row"><strong>Recommendation:</strong> ${escapeHtml(item.recommendation || "")}</div>
+                <div class="finding-row"><strong>AI Reasoning:</strong> ${escapeHtml(item.reasoning || "")}</div>
+                <div class="finding-row"><strong>Secure Rewrite:</strong><pre>${escapeHtml(item.secure_rewrite || "")}</pre></div>
+            </div>`;
+        });
+    }
+    html += `
+        <div class="download-actions">
+            <button type="button" class="btn-download-json"><i class="fa-solid fa-file-code"></i> Download JSON</button>
+            <button type="button" class="btn-download-pdf secondary"><i class="fa-solid fa-file-pdf"></i> Download PDF</button>
+        </div>
+    </div>`;
+    return html;
+}
+
+let lastReportData = null;
+
+function forceDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.style.display = "none";
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 500);
+}
+
+function buildReportText(data) {
+    const findings = (data && data.findings) || [];
+    const risk = (data && data.risk_score) || {};
+    const lines = [];
+    lines.push("VulnAI Security Analysis Report");
+    lines.push("================================");
+    lines.push("Risk Score: " + (risk.score != null ? risk.score : "N/A") + "/100");
+    lines.push("Risk Level: " + (risk.risk_level || "N/A"));
+    lines.push("Total Vulnerabilities: " + findings.length);
+    lines.push("");
+    lines.push("Executive Summary:");
+    lines.push((data && data.summary) || "N/A");
+    lines.push("");
+    findings.forEach(function (f, i) {
+        lines.push((i + 1) + ". " + (f.issue || "Issue") + " [" + (f.severity || "") + "]");
+        if (f.file) lines.push("   File: " + f.file);
+        lines.push("   Line: " + (f.line != null ? f.line : "-"));
+        if (f.code) lines.push("   Code: " + f.code);
+        if (f.recommendation) lines.push("   Recommendation: " + f.recommendation);
+        if (f.reasoning) lines.push("   Reasoning: " + f.reasoning);
+        if (f.secure_rewrite) lines.push("   Secure rewrite: " + f.secure_rewrite);
+        lines.push("");
+    });
+    lines.push("End of report.");
+    return lines.join("\n");
+}
+
+function attachDownloadHandlers(container, data) {
+    lastReportData = {
+        findings: (data && data.findings) || [],
+        summary: (data && data.summary) || "",
+        risk_score: (data && data.risk_score) || {}
+    };
+
+    const jsonBtn = container.querySelector(".btn-download-json");
+    const pdfBtn = container.querySelector(".btn-download-pdf");
+
+    if (jsonBtn) {
+        jsonBtn.onclick = function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const blob = new Blob(
+                [JSON.stringify(lastReportData, null, 2)],
+                { type: "application/json" }
+            );
+            forceDownload(blob, "vulnai-analysis.json");
+            return false;
+        };
+    }
+
+    if (pdfBtn) {
+        pdfBtn.onclick = async function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const original = pdfBtn.innerHTML;
+            pdfBtn.disabled = true;
+            pdfBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generating...';
+            try {
+                const res = await fetch("/download-report", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    body: JSON.stringify(lastReportData)
+                });
+
+                if (!res.ok) {
+                    throw new Error("Server returned " + res.status);
+                }
+
+                const blob = await res.blob();
+                if (!blob || blob.size < 50) {
+                    throw new Error("Empty file from server");
+                }
+
+                // Verify PDF magic bytes
+                const headBuf = await blob.slice(0, 4).arrayBuffer();
+                const head = String.fromCharCode.apply(null, new Uint8Array(headBuf));
+                if (head === "%PDF") {
+                    forceDownload(blob, "vulnai-report.pdf");
+                } else {
+                    // Server fell back to text
+                    forceDownload(blob, "vulnai-report.txt");
+                }
+            } catch (err) {
+                console.error("PDF download error:", err);
+                // Guaranteed non-empty fallback
+                const text = buildReportText(lastReportData);
+                forceDownload(new Blob([text], { type: "text/plain" }), "vulnai-report.txt");
+                alert("PDF server error. Downloaded text report instead.\n" + err);
+            } finally {
+                pdfBtn.disabled = false;
+                pdfBtn.innerHTML = original;
+            }
+            return false;
+        };
+    }
+}
+
+async function addAIMessage(prompt, save = true, uploads = null) {
+    const div = document.createElement("div");
+    div.className = "message ai-message";
+    div.innerHTML = `
+        <div class="ai-avatar"><i class="fa-solid fa-shield-halved"></i></div>
+        <div class="message-content">
+            <div class="scan-box">
+                <div class="scan-title">
+                    <i class="fa-solid fa-spinner fa-spin"></i>
+                    Analyzing...
+                </div>
+            </div>
+        </div>
+    `;
+    chatMessages.appendChild(div);
+    scrollBottom();
+
+    const useFiles = (uploads && uploads.files) ? uploads.files : uploadedFiles;
+    const useFolders = (uploads && uploads.folders) ? uploads.folders : uploadedFolderFiles;
+    const useZips = (uploads && uploads.zips) ? uploads.zips : uploadedZips;
+    let useGithub = (uploads && uploads.github != null) ? uploads.github : githubURL;
+    let codePrompt = prompt || "";
+
+    // Safety: if prompt itself is a GitHub URL, use it as repo and don't scan as code
+    if (!useGithub) {
+        const g = extractGithubFromText(codePrompt);
+        if (g) {
+            useGithub = g;
+            codePrompt = "";
+        }
+    }
+
+    const formData = new FormData();
+    formData.append("code", codePrompt);
+    formData.append("prompt", codePrompt);
+
+    useFiles.forEach(file => formData.append("files", file));
+    useZips.forEach(file => formData.append("zips", file));
+    useFolders.forEach(file => formData.append("folders", file));
+    formData.append("github", useGithub || "");
+
+    // Faster-feeling status while GitHub download runs
+    if (useGithub) {
+        const title = div.querySelector(".scan-title");
+        if (title) {
+            title.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching GitHub repo & scanning (fast mode)...';
+        }
+    }
+
+    const text = (prompt || "").trim();
+    const hasUploads =
+        useFiles.length > 0 ||
+        useFolders.length > 0 ||
+        useZips.length > 0 ||
+        !!useGithub;
+    const looksLikeCode =
+        /function\b|class\s|import\s|from\s|def\s|[{};=<>]|password|api[_-]?key|eval\s*\(|exec\s*\(|subprocess|SELECT\s|innerHTML/i.test(text);
+
+    try {
+        if (!looksLikeCode && !hasUploads && text) {
+            const findingsPayload = (lastReportData && lastReportData.findings) ? lastReportData.findings : [];
+            const response = await fetch("/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({ question: text, findings: findingsPayload })
+            });
+            const data = await response.json();
+            let answerText = (data && data.answer) ? String(data.answer) : "";
+            if (!answerText || /unavailable/i.test(answerText)) {
+                answerText = "I can help with cybersecurity questions and your scan results. Try asking: How do I fix SQL injection? What is XSS? Summarize my findings.";
+            }
+            const answerHtml = `<div class="ai-answer">${escapeHtml(answerText)}</div>`;
+            div.querySelector(".message-content").innerHTML = answerHtml;
+            if (save) saveMessage("ai", answerHtml);
+            scrollBottom();
+            return;
+        }
+
+        const response = await fetch("/analyze", { method: "POST", body: formData });
+        const data = await response.json();
+        if (!response.ok && data.error) {
+            throw new Error(data.error);
+        }
+
+        const html = buildAnalysisHtml(data);
+        const contentEl = div.querySelector(".message-content");
+        contentEl.innerHTML = html;
+        attachDownloadHandlers(contentEl, data);
+        if (save) saveMessage("ai", html);
+
+        scrollBottom();
+    } catch (err) {
+        const errHtml = `<p class="error-text">${escapeHtml(String(err))}</p>`;
+        div.querySelector(".message-content").innerHTML = errHtml;
+        if (save) saveMessage("ai", errHtml);
+    }
+}
+
+// ==========================================
+// ATTACHMENTS
+// ==========================================
+
+function saveAttachments() {
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat) return;
+    chat.attachments = [...currentAttachments];
+    persistCurrentChat();
+}
+
+function loadAttachments() {
+    attachmentPreview.innerHTML = "";
+    currentAttachments = [];
+    const chat = chats.find(c => c.id === currentChatId);
+    if (!chat || !chat.attachments || !chat.attachments.length) {
+        attachmentPreview.style.display = "none";
+        return;
+    }
+    chat.attachments.forEach(item => addChip(item.icon, item.name, false));
+}
+
+function addChip(icon, name, save = true) {
+    attachmentPreview.style.display = "flex";
+    const chip = document.createElement("div");
+    chip.className = "file-chip";
+    const iconClass = icon.startsWith("fa-brands") ? icon : ("fa-solid " + icon);
+    chip.innerHTML = `
+        <i class="${iconClass}"></i>
+        <span title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+        <i class="fa-solid fa-xmark remove-chip"></i>
+    `;
+    attachmentPreview.appendChild(chip);
+    if (save) {
+        currentAttachments.push({ icon, name });
+        saveAttachments();
+    }
+}
+
+document.addEventListener("click", function (e) {
+    if (!e.target.classList.contains("remove-chip")) return;
+    const chip = e.target.parentElement;
+    const name = chip.querySelector("span").innerText;
+    chip.remove();
+    currentAttachments = currentAttachments.filter(item => item.name !== name);
+    // Also remove from upload arrays
+    uploadedFiles = uploadedFiles.filter(f => f.name !== name);
+    uploadedZips = uploadedZips.filter(f => f.name !== name);
+    if (name.includes("(") && name.includes("files)")) {
+        uploadedFolderFiles = [];
+    }
+    if (name === githubURL) githubURL = "";
+    saveAttachments();
+    if (!attachmentPreview.children.length) {
+        attachmentPreview.style.display = "none";
+    }
+});
+
+// File select — show chips, no alert
+fileUpload.addEventListener("change", function () {
+    if (!this.files.length) return;
+    [...this.files].forEach(file => {
+        uploadedFiles.push(file);
+        addChip("fa-file", file.name);
+    });
+    this.value = "";
+    uploadMenu.style.display = "none";
+});
+
+// ZIP
+zipUpload.addEventListener("change", function () {
+    if (!this.files.length) return;
+    [...this.files].forEach(file => {
+        uploadedZips.push(file);
+        addChip("fa-file-zipper", file.name);
+    });
+    this.value = "";
+    uploadMenu.style.display = "none";
+});
+
+// Folder
+folderUpload.addEventListener("change", function () {
+    if (!this.files.length) return;
+    uploadedFolderFiles = [...this.files];
+    const folderName = this.files[0].webkitRelativePath
+        ? this.files[0].webkitRelativePath.split("/")[0]
+        : "folder";
+    addChip("fa-folder", folderName + " (" + this.files.length + " files)");
+    this.value = "";
+    uploadMenu.style.display = "none";
+});
+
+// GitHub — Enter or leaving the field confirms URL
+function commitGithubUrl() {
+    const url = (githubRepo.value || "").trim();
+    if (!url) return;
+    githubURL = url;
+    addChip("fa-brands fa-github", githubURL);
+    githubRepo.value = "";
+    uploadMenu.style.display = "none";
+}
+githubRepo.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        commitGithubUrl();
+    }
+});
+githubRepo.addEventListener("change", commitGithubUrl);
+
+// Welcome cards
+const uploadProject = document.getElementById("uploadProject");
+const uploadZipCard = document.getElementById("uploadZip");
+const githubCard = document.getElementById("githubCard");
+const askAICard = document.getElementById("askAI");
+
+if (uploadProject) {
+    uploadProject.addEventListener("click", () => {
+        folderUpload.value = "";
+        folderUpload.click();
+    });
+}
+if (uploadZipCard) {
+    uploadZipCard.addEventListener("click", () => zipUpload.click());
+}
+if (githubCard) {
+    githubCard.addEventListener("click", () => {
+        githubRepo.focus();
+        githubRepo.placeholder = "Paste GitHub Repository URL...";
+        uploadMenu.style.display = "block";
+    });
+}
+if (askAICard) {
+    askAICard.addEventListener("click", () => {
+        textarea.focus();
+        textarea.placeholder = "Ask anything about security...";
+    });
+}
+
+// Drag & drop
+const dropZone = document.getElementById("dropZone");
+if (dropZone) {
+    dropZone.addEventListener("dragover", function (e) {
+        e.preventDefault();
+        dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", function () {
+        dropZone.classList.remove("dragover");
+    });
+    dropZone.addEventListener("drop", function (e) {
+        e.preventDefault();
+        dropZone.classList.remove("dragover");
+        [...e.dataTransfer.files].forEach(file => {
+            if (file.name.toLowerCase().endsWith(".zip")) {
+                uploadedZips.push(file);
+                addChip("fa-file-zipper", file.name);
+            } else {
+                uploadedFiles.push(file);
+                addChip("fa-file", file.name);
+            }
+        });
+    });
+}
+
+// ==========================================
+// LOGOUT
+// ==========================================
+
+const logoutBtn = document.getElementById("logoutBtn");
+if (logoutBtn) {
+    logoutBtn.addEventListener("click", async function () {
+        try {
+            await fetch("/api/auth/logout", { method: "POST" });
+        } catch (e) { /* ignore */ }
+        window.location.href = "/login";
+    });
+}
+
+// ==========================================
+// INIT — auth check + load history
+// ==========================================
+
+(async function init() {
+    try {
+        const meRes = await fetch("/api/auth/me");
+        if (!meRes.ok) {
+            window.location.href = "/login";
+            return;
+        }
+    } catch (e) {
+        window.location.href = "/login";
+        return;
+    }
+
+    const remote = await apiListChats();
+    if (remote.length) {
+        for (const meta of remote) {
+            const full = await apiGetChat(meta.id);
+            if (full) {
+                chats.push({
+                    id: full.id,
+                    title: full.title || "New Analysis",
+                    messages: full.messages || [],
+                    attachments: full.attachments || []
+                });
+            }
+        }
+        currentChatId = chats[0].id;
+        renderChatList();
+        loadChatLocal(currentChatId);
+    } else {
+        await createNewChat();
+    }
+})();
+
+});
+</script>

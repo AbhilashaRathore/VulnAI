@@ -1,0 +1,71 @@
+<div class="input-section">
+
+    <div class="input-wrapper">
+
+        <!-- Upload Menu -->
+        <div class="upload-menu" id="uploadMenu">
+
+            <label class="upload-option" for="fileUpload">
+                <i class="fa-solid fa-file"></i>
+                <span>Upload File</span>
+                <input
+                    type="file"
+                    id="fileUpload"
+                    multiple
+                    hidden
+                    accept=".py,.js,.java,.cpp,.c,.html,.css,.txt,.json,.xml,.ts,.tsx,.jsx,.go,.rb,.php,.sql,.yaml,.yml">
+            </label>
+
+            <label class="upload-option" for="folderUpload">
+                <i class="fa-solid fa-folder"></i>
+                <span>Upload Folder</span>
+                <input
+                    type="file"
+                    id="folderUpload"
+                    webkitdirectory
+                    multiple
+                    hidden>
+            </label>
+
+            <label class="upload-option" for="zipUpload">
+                <i class="fa-solid fa-file-zipper"></i>
+                <span>Upload ZIP</span>
+                <input
+                    type="file"
+                    id="zipUpload"
+                    accept=".zip"
+                    hidden>
+            </label>
+
+            <div class="upload-option github-option">
+                <i class="fa-brands fa-github"></i>
+                <input
+                    id="githubRepo"
+                    type="text"
+                    placeholder="Paste GitHub Repository URL">
+            </div>
+
+        </div>
+
+        <!-- Selected files chips -->
+        <div id="attachmentPreview" class="attachment-preview"></div>
+
+        <!-- Chat Input: + | textarea | send  (aligned in one row) -->
+        <div class="chat-input">
+            <button id="uploadBtn" class="icon-btn" type="button" title="Attach">
+                <i class="fa-solid fa-plus"></i>
+            </button>
+
+            <textarea
+                id="userPrompt"
+                rows="1"
+                placeholder="Paste your code here..."></textarea>
+
+            <button id="sendBtn" class="send-btn" type="button" title="Send">
+                <i class="fa-solid fa-arrow-up"></i>
+            </button>
+        </div>
+
+    </div>
+
+</div>
